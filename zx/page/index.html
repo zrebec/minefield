@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minefield - ZX Spectrum</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;background:#14151a;color:#d6d6d6;font:15px/1.5 ui-monospace,Menlo,monospace}
+#tv{width:min(100%,calc((100vh - 176px)*4/3),1152px);aspect-ratio:4/3;padding:6% 7%;background:#000;border-radius:10px;cursor:pointer}
+canvas{display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;outline:0}
+#keys{display:none;flex-wrap:wrap;gap:8px;justify-content:center;max-width:520px;touch-action:manipulation}
+#keys button{min-width:52px;min-height:48px;border:1px solid #555;border-radius:6px;background:#22242c;color:#fff;font:inherit;touch-action:none;user-select:none;-webkit-user-select:none}
+@media(pointer:coarse){#keys{display:flex}}
+p{margin:0;text-align:center}
+#sound{border:1px solid #555;border-radius:6px;background:#22242c;color:#fff;font:inherit;padding:4px 12px;cursor:pointer}
+</style>
+<div id="tv"><canvas id="screen" width="256" height="192" tabindex="0" role="application" aria-label="Minefield, ZX Spectrum"></canvas></div>
+<div id="keys"></div>
+<p id="note"></p>
+<button id="sound"></button>
+<script>/*z80.js*/</script>
+<script>/*spectrum.js*/</script>
+<script>
+const DATA = /*data*/
+const $ = (id) => document.getElementById(id), sk = /^(sk|cs)/.test(navigator.language)
+$('note').textContent = sk ? 'Emulovan\u00fd ZX Spectrum. Klikni na obrazovku (zapne aj zvuk) a hraj na kl\u00e1vesnici. \u0160\u00edpky funguj\u00fa tie\u017e, Shift je SYMBOL SHIFT. P\u00e1ska ost\u00e1va v tomto prehliada\u010di.'
+  : 'An emulated ZX Spectrum. Click the screen (that starts the sound too) and play on the keyboard. The arrow keys work as well, Shift is SYMBOL SHIFT. The tape stays in this browser.'
+// Two tapes for two machines. This page knows what day it is, so it writes the date in: ENTER is enough.
+let kind = 128, zx = null, tape = []
+// What S records stays in this browser, if it lets us, and J finds it there.
+const SHELF = 'minefield-zx-tape'
+try { const kept = JSON.parse(localStorage.getItem(SHELF)); if (Array.isArray(kept)) tape = kept } catch { /* no storage: the tape lasts as long as the page */ }
+const ctx = $('screen').getContext('2d')
+const start = () => {
+  zx = new Spectrum(bytes(DATA.games[kind]), bytes(DATA.screen), kind === 128)
+  const now = new Date(), today = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+  zx.mem.set([...today].map(Number), DATA.date[kind])
+  zx.tape = tape
+  zx.onsave = (blocks) => { tape = blocks; try { localStorage.setItem(SHELF, JSON.stringify(blocks)) } catch { /* as above */ } }
+  $('sound').textContent = kind === 128 ? (sk ? 'Prepn\u00fa\u0165 na 48K s reproduktorom (za\u010dne odznova)' : 'Switch to a 48K with the speaker (starts again)')
+    : (sk ? 'Prepn\u00fa\u0165 na 128K s hudbou (za\u010dne odznova)' : 'Switch to a 128K with music (starts again)')
+}
+start()
+let sound = null
+const wake = () => { sound ??= new Sound(); sound.ctx.resume() }
+const NAMES = { ArrowUp: 'c7', ArrowDown: 'c6', ArrowLeft: 'c5', ArrowRight: 'c8', ' ': '_', Enter: 'e', Shift: 's', Backspace: 'c0' }
+// letters by what they print, so Z and Y are where the keyboard says they are
+const keyOf = (e) => NAMES[e.key] ?? (/^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : /^Digit\d$/.test(e.code) ? e.code[5] : null)
+const pressed = {}
+addEventListener('keydown', (e) => {
+  if (e.target === $('sound')) return                                               // Enter or Space on the button is for the button
+  const key = keyOf(e)
+  if (!key || e.metaKey || e.ctrlKey || e.altKey) return
+  e.preventDefault(); wake()
+  if (!e.repeat) { pressed[e.code] = key; for (const one of key) zx.down(one) }
+})
+addEventListener('keyup', (e) => { if (pressed[e.code]) { for (const one of pressed[e.code]) zx.up(one); delete pressed[e.code] } })
+addEventListener('blur', () => { for (const code in pressed) { for (const one of pressed[code]) zx.up(one); delete pressed[code] } })
+$('sound').onclick = () => { kind = 176 - kind; start(); wake(); $('screen').focus() }
+$('tv').onclick = () => { wake(); $('screen').focus() }
+for (const [label, key] of [['Q \u2191', 'Q'], ['A \u2193', 'A'], ['O \u2190', 'O'], ['P \u2192', 'P'], ['F', 'F'], ['SYM', 's'], ['D', 'D'], ['E', 'E'], ['G', 'G'], ['H', 'H'], ['X', 'X'], ['M', 'M'], ['SPACE', '_'], ['ENTER', 'e'], ['R', 'R'], ['I', 'I'], ['L', 'L'], ['S', 'S'], ['J', 'J']]) {
+  const b = document.createElement('button')
+  b.textContent = label
+  b.onpointerdown = (e) => { e.preventDefault(); wake(); zx.down(key) }
+  b.onpointerup = b.onpointerleave = b.onpointercancel = () => zx.up(key)
+  $('keys').append(b)
+}
+let last = performance.now(), owed = 0
+const tick = (now) => {
+  owed = Math.min(owed + now - last, 100); last = now
+  for (const ms = FRAME / CLOCK * 1000; owed >= ms; owed -= ms) { zx.frame(); sound?.frame(zx) }
+  zx.draw(ctx)
+  $('tv').style.background = `rgb(${COLOURS[zx.border]})`
+  requestAnimationFrame(tick)
+}
+requestAnimationFrame(tick)
+</script>
+</html>
