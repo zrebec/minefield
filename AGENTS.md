@@ -148,6 +148,17 @@ Grid/tile collision only (no pixel masks). `Tile.solid` blocks movement (buildin
   they import product modules via `../src/*.ts`. `tsconfig` `include` carries `test` so `tsc` type-checks
   them; Vitest auto-discovers `**/*.test.ts`.
 
+## ZX Spectrum Port (`zx/`)
+
+**Everything that is changed, fixed or added in the web version must be done in the Spectrum port as part of the
+same work.** Owner's rule, 2026-12-25.
+
+- **Carried over by the build** (`zx/tools/build.py` reads `src/`): texts, sounds, the tunes of the story, sprites, the
+  loading picture and the numbers of the rules.
+- **Written by hand:** everything else — behaviour, screens and keys in `zx/game.asm`, texts that only the port has in
+  `zx/tools/texts.py`, its own music in `zx/music.txt`.
+- **Check:** `zx/tests/all.sh` builds both tapes and compares the port with the web game.
+
 ## Documentation Rules
 
 | Change | Update |
